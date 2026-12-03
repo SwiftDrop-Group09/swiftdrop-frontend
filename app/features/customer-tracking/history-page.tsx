@@ -186,7 +186,7 @@ export function OrderHistoryContent({
                         <TableCell className="text-sm">
                           {parcel.recipientName}
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="whitespace-nowrap">
                           <StatusBadge status={parcel.status} />
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground">

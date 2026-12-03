@@ -49,6 +49,7 @@ export function ParcelReceiptDetail({
               void downloadReceiptPdf(
                 receipt.parcelId,
                 receipt.trackingNumber,
+                receipt,
               ).catch(() => {})
             }
           >

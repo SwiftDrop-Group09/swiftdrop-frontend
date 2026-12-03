@@ -10,6 +10,7 @@ import type {
   ProofOfDeliveryInfo,
   PublicTrackingSummary,
 } from './contracts';
+import { buildReceiptPdfBlob } from './receipt-pdf';
 
 export async function getCustomerSummary(
   request: AuthenticatedRequest,
@@ -148,14 +149,77 @@ export async function getParcelReceipt(
   return (await response.json()) as ParcelReceipt;
 }
 
+function isParcelReceiptPayload(value: unknown): value is ParcelReceipt {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<ParcelReceipt>;
+  return (
+    typeof candidate.receiptNumber === 'string' &&
+    typeof candidate.trackingNumber === 'string' &&
+    Boolean(candidate.pickupAddress) &&
+    Boolean(candidate.deliveryAddress) &&
+    Boolean(candidate.recipient) &&
+    Boolean(candidate.packageDetails)
+  );
+}
+
+function triggerPdfDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export async function downloadReceiptPdf(
   request: AuthenticatedRequest,
   apiBase: string,
   parcelId: string,
   trackingNumber?: string,
   signal?: AbortSignal,
+  prefetchedReceipt?: ParcelReceipt,
 ): Promise<void> {
-  const response = await request(
+  const filename = `swiftdrop-receipt-${trackingNumber || parcelId}.pdf`;
+
+  if (prefetchedReceipt) {
+    triggerPdfDownload(buildReceiptPdfBlob(prefetchedReceipt), filename);
+    return;
+  }
+
+  // Fetch authoritative receipt JSON and render a layout-checked PDF client-side
+  // so long addresses wrap cleanly without overlapping adjacent columns.
+  const jsonResponse = await request(
+    `${apiBase}/v1/parcels/${encodeURIComponent(parcelId)}/receipt?format=json`,
+    {
+      signal,
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+    },
+  );
+  if (!jsonResponse.ok) throw await readError(jsonResponse);
+
+  const contentType = jsonResponse.headers.get('content-type') ?? '';
+  if (contentType.includes('application/pdf')) {
+    triggerPdfDownload(await jsonResponse.blob(), filename);
+    return;
+  }
+
+  try {
+    const payload: unknown = await jsonResponse.json();
+    if (isParcelReceiptPayload(payload)) {
+      triggerPdfDownload(buildReceiptPdfBlob(payload), filename);
+      return;
+    }
+  } catch {
+    // Fall back to the server-rendered PDF if JSON parsing fails.
+  }
+
+  const pdfResponse = await request(
     `${apiBase}/v1/parcels/${encodeURIComponent(parcelId)}/receipt?format=pdf`,
     {
       signal,
@@ -163,19 +227,8 @@ export async function downloadReceiptPdf(
       headers: { Accept: 'application/pdf' },
     },
   );
-  if (!response.ok) throw await readError(response);
-  const blob = await response.blob();
-  const url = URL.createObjectURL(blob);
-  try {
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `swiftdrop-receipt-${trackingNumber || parcelId}.pdf`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  if (!pdfResponse.ok) throw await readError(pdfResponse);
+  triggerPdfDownload(await pdfResponse.blob(), filename);
 }
 
 export async function getParcelProof(
