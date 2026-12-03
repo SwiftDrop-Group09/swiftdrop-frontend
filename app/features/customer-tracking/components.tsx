@@ -74,7 +74,10 @@ export function parcelStatusBadgeClasses(status: ParcelStatus) {
 
 export function StatusBadge({ status }: { status: ParcelStatus }) {
   return (
-    <Badge variant="outline" className={parcelStatusBadgeClasses(status)}>
+    <Badge
+      variant="outline"
+      className={`whitespace-nowrap ${parcelStatusBadgeClasses(status)}`}
+    >
       {PARCEL_STATUS_LABELS[status] ?? status}
     </Badge>
   );
@@ -226,6 +229,8 @@ export function ReceiptCard({ receipt }: { receipt: ParcelReceipt }) {
         session.api.base,
         receipt.parcelId,
         receipt.trackingNumber,
+        undefined,
+        receipt,
       );
     } catch {
       setDownloadError(

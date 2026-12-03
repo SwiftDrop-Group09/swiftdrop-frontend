@@ -179,7 +179,11 @@ export function useDownloadReceiptPdf() {
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
   const download = useCallback(
-    async (parcelId: string, trackingNumber?: string) => {
+    async (
+      parcelId: string,
+      trackingNumber?: string,
+      prefetchedReceipt?: ParcelReceipt,
+    ) => {
       setDownloadingParcelId(parcelId);
       setDownloadError(null);
       try {
@@ -188,6 +192,8 @@ export function useDownloadReceiptPdf() {
           session.api.base,
           parcelId,
           trackingNumber,
+          undefined,
+          prefetchedReceipt,
         );
       } catch (err) {
         const message =

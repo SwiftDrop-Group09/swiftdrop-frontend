@@ -109,14 +109,47 @@ describe('customer-tracking api', () => {
     fetchSpy.mockRestore();
   });
 
-  it('triggers receipt pdf download with custom or fallback filename', async () => {
-    const mockBlob = new Blob(['%PDF-1.4 mock content'], {
-      type: 'application/pdf',
-    });
+  it('renders a clean client-side receipt pdf from authoritative receipt JSON', async () => {
+    const sampleReceipt = {
+      receiptNumber: 'RCP-TRK-12345',
+      parcelId: 'parcel-uuid-1',
+      trackingNumber: 'TRK-12345',
+      status: 'Delivered',
+      createdAt: '2026-12-03T19:22:34Z',
+      deliveredAt: '2026-12-03T19:32:34Z',
+      pickupAddress: {
+        street:
+          '377/C,First Lane ,Ihala Hanwella,Hanwella., No. 71 A, Padukka Road',
+        city: 'Hanwella',
+        postalCode: '10650',
+        zoneId: 'zone-1',
+      },
+      deliveryAddress: {
+        street: 'Moratuwa, University of Moratuwa',
+        city: 'Moratuwa',
+        postalCode: '10400',
+        zoneId: 'zone-2',
+      },
+      recipient: {
+        name: 'Nehan Wijayagunarathna',
+        phoneNumber: '0757076608',
+      },
+      packageDetails: {
+        weightKg: 5,
+        size: 'Small',
+      },
+      baseFee: 350,
+      weightFee: 360,
+      total: 710,
+      currency: 'LKR',
+      pricingVersion: 'LK-2026-11',
+      calculatedAt: '2026-12-03T19:22:34Z',
+    };
+
     const mockRequest = vi.fn().mockResolvedValue(
-      new Response(mockBlob, {
+      new Response(JSON.stringify(sampleReceipt), {
         status: 200,
-        headers: { 'Content-Type': 'application/pdf' },
+        headers: { 'Content-Type': 'application/json' },
       }),
     );
 
@@ -133,18 +166,63 @@ describe('customer-tracking api', () => {
     await downloadReceiptPdf(mockRequest, '/api', 'parcel-uuid-1', 'TRK-12345');
 
     expect(mockRequest).toHaveBeenCalledWith(
-      '/api/v1/parcels/parcel-uuid-1/receipt?format=pdf',
+      '/api/v1/parcels/parcel-uuid-1/receipt?format=json',
       expect.objectContaining({
-        headers: { Accept: 'application/pdf' },
+        headers: { Accept: 'application/json' },
         cache: 'no-store',
       }),
     );
-    expect(createObjectURL).toHaveBeenCalled();
+    expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
+    const generatedBlob = createObjectURL.mock.calls[0]?.[0] as Blob;
+    expect(generatedBlob.type).toBe('application/pdf');
+    expect(generatedBlob.size).toBeGreaterThan(500);
     expect(appendChild).toHaveBeenCalled();
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-url');
 
     createObjectURL.mockRestore();
     revokeObjectURL.mockRestore();
     appendChild.mockRestore();
+  });
+
+  it('falls back to server pdf endpoint when receipt JSON payload is unavailable', async () => {
+    const mockBlob = new Blob(['%PDF-1.4 mock content'], {
+      type: 'application/pdf',
+    });
+    const mockRequest = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response('{}', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(mockBlob, {
+          status: 200,
+          headers: { 'Content-Type': 'application/pdf' },
+        }),
+      );
+
+    const createObjectURL = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockReturnValue('blob:fallback-url');
+    const revokeObjectURL = vi
+      .spyOn(URL, 'revokeObjectURL')
+      .mockImplementation(() => {});
+
+    const { downloadReceiptPdf } = await import('./api');
+    await downloadReceiptPdf(mockRequest, '/api', 'parcel-uuid-1', 'TRK-12345');
+
+    expect(mockRequest).toHaveBeenLastCalledWith(
+      '/api/v1/parcels/parcel-uuid-1/receipt?format=pdf',
+      expect.objectContaining({
+        headers: { Accept: 'application/pdf' },
+        cache: 'no-store',
+      }),
+    );
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:fallback-url');
+
+    createObjectURL.mockRestore();
+    revokeObjectURL.mockRestore();
   });
 });
